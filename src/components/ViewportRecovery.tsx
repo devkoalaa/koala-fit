@@ -3,6 +3,11 @@
 import { useEffect } from "react";
 
 const EDITABLE = "input, textarea, select, [contenteditable]";
+// Diferença entre a altura da página e a da área visível que só o teclado explica.
+const KEYBOARD_GAP = 120;
+// Depois de voltar ao app, quanto tempo seguir tentando (e de quanto em quanto).
+const RETRY_MS = 1_000;
+const RETRY_FOR_MS = 15_000;
 
 /** Medidas da tela no momento, para entender o bug no aparelho. */
 function snapshot(reason: string) {
@@ -12,16 +17,9 @@ function snapshot(reason: string) {
     reason,
     at: new Date().toISOString(),
     innerHeight: window.innerHeight,
-    outerHeight: window.outerHeight,
-    clientHeight: document.documentElement.clientHeight,
-    screenHeight: window.screen.height,
     vvHeight: vv ? Math.round(vv.height) : null,
     vvOffsetTop: vv ? Math.round(vv.offsetTop) : null,
-    vvPageTop: vv ? Math.round(vv.pageTop) : null,
-    vvScale: vv?.scale ?? null,
     scrollY: Math.round(window.scrollY),
-    scrollHeight: document.documentElement.scrollHeight,
-    navTop: nav ? Math.round(nav.top) : null,
     navBottom: nav ? Math.round(nav.bottom) : null,
     active: document.activeElement?.tagName ?? null,
     path: location.pathname,
@@ -36,85 +34,103 @@ function report(data: object) {
   }
 }
 
-/** A <nav> fixa deveria terminar no rodapé da área visível. */
-function navMisplaced(): boolean {
-  const nav = document.querySelector("nav");
-  if (!nav) return false;
-  const bottom = nav.getBoundingClientRect().bottom;
-  const viewport = window.visualViewport?.height ?? window.innerHeight;
-  return Math.abs(bottom - viewport) > 4;
+/**
+ * "Teclado fantasma": a área visível encolhe como se o teclado estivesse aberto,
+ * mas nenhum campo tem foco. É o que deixa o menu e o timer no meio da tela.
+ */
+function phantomKeyboard(): boolean {
+  const vv = window.visualViewport;
+  if (!vv) return false;
+  const editing = document.activeElement instanceof HTMLElement && document.activeElement.matches(EDITABLE);
+  return !editing && vv.height < window.innerHeight - KEYBOARD_GAP;
 }
 
 /**
- * iOS standalone (WebKit): ao voltar do segundo plano (às vezes com o teclado
- * aberto antes), os elementos fixed (menu de baixo, timer de descanso) ficam
- * presos no meio da tela. Defesas, da mais leve à mais forte:
- * - ao esconder o app, tira o foco do campo para o teclado fechar antes;
- * - ao voltar, ou quando a viewport visível cresce, um scroll de 1px;
- * - se o menu ainda estiver fora do rodapé, força o recálculo dos fixed
- *   (tira e devolve o position) e registra as medidas para diagnóstico.
+ * Faz o WebKit reler a configuração de tela: troca o conteúdo da meta viewport
+ * por um equivalente e devolve no quadro seguinte. Isso obriga o recálculo da
+ * área visível, que é o que fica preso.
+ */
+function reapplyViewportMeta() {
+  const meta = document.querySelector<HTMLMetaElement>('meta[name="viewport"]');
+  if (!meta) return;
+  const original = meta.content;
+  meta.content = `${original}, shrink-to-fit=no`;
+  requestAnimationFrame(() => {
+    meta.content = original;
+    const { scrollX, scrollY } = window;
+    window.scrollTo(scrollX, scrollY + 1);
+    window.scrollTo(scrollX, scrollY);
+  });
+}
+
+/**
+ * iOS standalone (WebKit): ao voltar do segundo plano, às vezes a área visível
+ * (visualViewport) fica do tamanho de quando o teclado está aberto, sem teclado
+ * nenhum, e o menu de baixo e o timer aparecem no meio da tela até o sistema
+ * recalcular sozinho (segundos depois). Ao voltar ao app, ou quando a área
+ * visível encolhe sem campo em foco, reaplica a meta viewport a cada segundo
+ * até normalizar, e manda as medidas para o log (temporário).
  */
 export function ViewportRecovery() {
   useEffect(() => {
-    const nudge = () => {
-      const { scrollX, scrollY } = window;
-      window.scrollTo(scrollX, scrollY + 1);
-      window.scrollTo(scrollX, scrollY);
+    let timer: ReturnType<typeof setInterval> | null = null;
+
+    const stop = () => {
+      if (timer) clearInterval(timer);
+      timer = null;
     };
 
-    const forceFixedRelayout = () => {
-      const fixed = [...document.querySelectorAll<HTMLElement>("body *")].filter(
-        (el) => getComputedStyle(el).position === "fixed",
-      );
-      for (const el of fixed) el.style.position = "static";
-      void document.body.offsetHeight;
-      for (const el of fixed) el.style.position = "";
+    const heal = (reason: string) => {
+      if (timer || !phantomKeyboard()) return;
+      const started = Date.now();
+      const before = snapshot(`${reason}:phantom`);
+      let attempts = 0;
+      reapplyViewportMeta();
+      timer = setInterval(() => {
+        attempts++;
+        if (!phantomKeyboard()) {
+          stop();
+          report({ ...before, healed: true, attempts, ms: Date.now() - started, after: snapshot("after") });
+        } else if (Date.now() - started > RETRY_FOR_MS) {
+          stop();
+          report({ ...before, healed: false, attempts, ms: Date.now() - started, after: snapshot("after") });
+        } else {
+          reapplyViewportMeta();
+        }
+      }, RETRY_MS);
     };
 
-    const check = (reason: string) => {
-      requestAnimationFrame(() => {
-        nudge();
-        setTimeout(() => {
-          if (!navMisplaced()) {
-            if (reason === "visible") report(snapshot(`${reason}:ok`));
-            return;
-          }
-          const before = snapshot(`${reason}:misplaced`);
-          forceFixedRelayout();
-          setTimeout(() => report({ ...before, healed: !navMisplaced(), after: snapshot("after-heal") }), 150);
-        }, 250);
-      });
+    // Ao voltar, o fantasma às vezes só aparece depois de alguns quadros.
+    const checkSoon = (reason: string) => {
+      for (const delay of [100, 500, 1_500]) setTimeout(() => heal(reason), delay);
     };
 
     const onVisibility = () => {
       if (document.visibilityState === "hidden") {
+        stop();
         const el = document.activeElement;
         if (el instanceof HTMLElement && el.matches(EDITABLE)) el.blur();
       } else {
-        check("visible");
+        checkSoon("visible");
       }
     };
-
-    const viewport = window.visualViewport;
-    let lastHeight = viewport?.height ?? 0;
-    const onViewportResize = () => {
-      if (!viewport) return;
-      // Só quando cresce de forma significativa: é o teclado fechando.
-      if (viewport.height > lastHeight + 100) check("keyboard-closed");
-      lastHeight = viewport.height;
-    };
-    const onPageShow = () => check("pageshow");
-    const onFocus = () => check("focus");
+    const onPageShow = () => checkSoon("pageshow");
+    const onFocus = () => checkSoon("focus");
+    const onViewportResize = () => heal("resize");
+    const onScroll = () => heal("scroll");
 
     document.addEventListener("visibilitychange", onVisibility);
     window.addEventListener("pageshow", onPageShow);
     window.addEventListener("focus", onFocus);
-    viewport?.addEventListener("resize", onViewportResize);
+    window.addEventListener("scroll", onScroll, { passive: true });
+    window.visualViewport?.addEventListener("resize", onViewportResize);
     return () => {
+      stop();
       document.removeEventListener("visibilitychange", onVisibility);
       window.removeEventListener("pageshow", onPageShow);
       window.removeEventListener("focus", onFocus);
-      viewport?.removeEventListener("resize", onViewportResize);
+      window.removeEventListener("scroll", onScroll);
+      window.visualViewport?.removeEventListener("resize", onViewportResize);
     };
   }, []);
 
