@@ -2,3 +2,7 @@ allowBuilds:
   esbuild: true
   sharp: false
   unrs-resolver: false
+
+# Correções de segurança em dependências indiretas (só ferramentas de desenvolvimento).
+overrides:
+  cross-spawn: ^7.1.2
