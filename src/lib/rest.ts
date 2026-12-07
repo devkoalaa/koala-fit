@@ -1,5 +1,7 @@
 // Descanso entre séries: preferência do usuário (`users.rest_seconds`),
 // editável em Perfil → Configurações e usada pelo timer da tela de treino.
+// 0 = timer desligado (quem usa relógio próprio).
+export const REST_SECONDS_OFF = 0;
 export const REST_SECONDS_DEFAULT = 90;
 export const REST_SECONDS_MIN = 15;
 export const REST_SECONDS_MAX = 600;

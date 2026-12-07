@@ -115,7 +115,10 @@ export function WorkoutSession({
         Finalizar treino
       </Button>
 
-      <RestTimer defaultSeconds={restSeconds} onExposeHandle={(h) => (timerRef.current = h)} />
+      {/* 0 = timer desligado em Perfil → Configurações. */}
+      {restSeconds > 0 && (
+        <RestTimer defaultSeconds={restSeconds} onExposeHandle={(h) => (timerRef.current = h)} />
+      )}
 
       <Sheet open={finishOpen} onClose={() => !result && setFinishOpen(false)} title={result ? undefined : "Como você se sentiu?"}>
         {!result ? (
