@@ -8,6 +8,7 @@ import type { Weekday } from "@/lib/date";
 import { ProfileForm } from "./ProfileForm";
 import { TrainingScheduleEditor } from "./TrainingScheduleEditor";
 import { LogoutButton } from "./LogoutButton";
+import { Avatar } from "@/components/Avatar";
 
 export default async function PerfilPage() {
   const user = await getCurrentUser();
@@ -20,9 +21,12 @@ export default async function PerfilPage() {
 
   return (
     <div className="flex flex-1 flex-col gap-4 px-4 pt-6 pb-4">
-      <div>
-        <h1 className="text-2xl font-bold text-text">Perfil</h1>
-        <p className="text-sm text-text-secondary">{user.email}</p>
+      <div className="flex items-center gap-3">
+        <Avatar name={user.name} size={56} />
+        <div className="min-w-0">
+          <h1 className="text-2xl font-bold text-text">Perfil</h1>
+          <p className="truncate text-sm text-text-secondary">{user.email}</p>
+        </div>
       </div>
 
       <ProfileForm initialHeightCm={user.heightCm} initialWeeklyGoal={user.weeklyGoal} initialWeeklyGoalMax={user.weeklyGoalMax} initialTheme={user.theme} />

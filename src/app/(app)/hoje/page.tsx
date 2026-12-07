@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { Avatar } from "@/components/Avatar";
 import { redirect } from "next/navigation";
 import { PartyPopper } from "lucide-react";
 import { and, desc, eq, lt, sql } from "drizzle-orm";
@@ -98,9 +99,14 @@ export default async function HojePage() {
 
   return (
     <div className="flex flex-1 flex-col gap-4 px-4 pt-6 pb-4">
-      <div>
-        <p className="text-sm text-text-secondary">{formatDateBR(today)}</p>
-        <h1 className="text-2xl font-bold text-text">{message}</h1>
+      <div className="flex items-center justify-between gap-3">
+        <div className="min-w-0">
+          <p className="text-sm text-text-secondary">{formatDateBR(today)}</p>
+          <h1 className="text-2xl font-bold text-text">{message}</h1>
+        </div>
+        <Link href="/perfil" aria-label="Perfil" className="shrink-0 active:scale-95">
+          <Avatar name={user.name} size={44} />
+        </Link>
       </div>
 
       <Card className="flex items-center gap-4">
