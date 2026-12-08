@@ -50,9 +50,11 @@ export async function loginAction(
   redirect("/hoje");
 }
 
-export async function logoutAction(): Promise<void> {
+export async function logoutAction(): Promise<{ sso: true } | void> {
   await destroySession();
-  // Pelo SSO, sair é sair do SSO (vale para todos os apps); senão a tela de login voltaria a entrar sozinha.
-  if (await isSsoRequest()) redirect("https://auth.devkoala.com/logout?rd=https%3A%2F%2Ffit.devkoala.com%2F");
+  // Pelo SSO, sair é sair do SSO (vale para todos os apps): quem faz isso é o
+  // LogoutButton, pelo /_sso/sair do próprio domínio. Redirecionar para
+  // auth.devkoala.com abriria, no iPhone, uma janela à parte com o app ainda aberto.
+  if (await isSsoRequest()) return { sso: true };
   redirect("/login");
 }

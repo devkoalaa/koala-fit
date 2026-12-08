@@ -12,7 +12,16 @@ export function LogoutButton() {
       variant="danger"
       fullWidth
       loading={pending}
-      onClick={() => startTransition(() => logoutAction())}
+      onClick={() =>
+        startTransition(async () => {
+          const result = await logoutAction();
+          if (result?.sso) {
+            // O Caddy repassa ao Authelia, que apaga a sessão e o cookie do SSO.
+            await fetch("/_sso/sair", { method: "POST", headers: { "content-type": "application/json" }, body: "{}" }).catch(() => {});
+            window.location.replace("/");
+          }
+        })
+      }
     >
       Sair
     </Button>
