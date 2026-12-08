@@ -6,7 +6,7 @@ import { eq } from "drizzle-orm";
 import { db } from "@/db/client";
 import { users } from "@/db/schema";
 import { verifyPassword } from "@/lib/auth/password";
-import { createSession, destroySession } from "@/lib/auth/session";
+import { createSession, destroySession, isSsoRequest } from "@/lib/auth/session";
 import { checkLoginRateLimit, getClientIp } from "@/lib/auth/rate-limit";
 
 const loginSchema = z.object({
@@ -52,5 +52,7 @@ export async function loginAction(
 
 export async function logoutAction(): Promise<void> {
   await destroySession();
+  // Pelo SSO, sair é sair do SSO (vale para todos os apps); senão a tela de login voltaria a entrar sozinha.
+  if (await isSsoRequest()) redirect("https://auth.devkoala.com/logout?rd=https%3A%2F%2Ffit.devkoala.com%2F");
   redirect("/login");
 }

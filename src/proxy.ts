@@ -6,7 +6,8 @@ import { SESSION_COOKIE } from "@/lib/auth/constants";
 // This is a fast, DB-free check — the real session (cookie signature/expiry
 // against the `sessions` table) is validated in the (app) route group layout.
 export function proxy(request: NextRequest) {
-  const hasSession = request.cookies.has(SESSION_COOKIE);
+  // Remote-User: entrou pelo SSO (Authelia); quem confere de verdade é o layout.
+  const hasSession = request.cookies.has(SESSION_COOKIE) || request.headers.has("remote-user");
 
   if (!hasSession) {
     const loginUrl = new URL("/login", request.url);
