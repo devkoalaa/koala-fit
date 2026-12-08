@@ -1,7 +1,7 @@
 import "server-only";
 import { cache } from "react";
 import { cookies, headers } from "next/headers";
-import { randomBytes, createHash } from "node:crypto";
+import { randomBytes, createHash, timingSafeEqual } from "node:crypto";
 import { eq, and, gt } from "drizzle-orm";
 import { db } from "@/db/client";
 import { sessions, users } from "@/db/schema";
@@ -38,23 +38,31 @@ export async function createSession(userId: string): Promise<void> {
 }
 
 // SSO (Authelia na frente, pelo Caddy): quem passou por lá chega com
-// Remote-User e Remote-Email. O Caddy apaga esses cabeçalhos quando vêm do
-// cliente e a porta do app só escuta em 127.0.0.1, então só podem ter vindo do
-// Authelia. O usuário do Fit é o que tem o mesmo e-mail.
+// Remote-User e Remote-Email. Só valem junto com a chave interna X-Koala-SSO
+// (SSO_CHAVE), que o Caddy acrescenta depois do Authelia e apaga quando vem do
+// cliente: a porta escuta só em 127.0.0.1, mas outros containers da rede db
+// alcançam o app direto. Sem SSO_CHAVE, o SSO não vale. O usuário do Fit é o
+// que tem o mesmo e-mail.
 const SSO_USERS = (process.env.SSO_USUARIOS ?? "herbert")
   .split(",")
   .map((u) => u.trim())
   .filter(Boolean);
+const SSO_KEY = Buffer.from(process.env.SSO_CHAVE ?? "");
+
+function ssoKeyValid(h: Headers): boolean {
+  const received = Buffer.from(h.get("x-koala-sso") ?? "");
+  return SSO_KEY.length >= 32 && received.length === SSO_KEY.length && timingSafeEqual(received, SSO_KEY);
+}
 
 export async function isSsoRequest(): Promise<boolean> {
   const h = await headers();
-  return SSO_USERS.includes(h.get("remote-user") ?? "");
+  return ssoKeyValid(h) && SSO_USERS.includes(h.get("remote-user") ?? "");
 }
 
 async function ssoUser(): Promise<SessionUser | null> {
   const h = await headers();
   const email = h.get("remote-email");
-  if (!email || !SSO_USERS.includes(h.get("remote-user") ?? "")) return null;
+  if (!email || !ssoKeyValid(h) || !SSO_USERS.includes(h.get("remote-user") ?? "")) return null;
   const rows = await db.select().from(users).where(eq(users.email, email.toLowerCase())).limit(1);
   return rows[0] ?? null;
 }
